@@ -10,7 +10,7 @@ mildly alarming, and the tone stays flat: no exclamation, no drama.
 
 Gates enforced before writing (any failure exits 1 with a reason):
 - non-empty
-- not only whitespace
+- not only whitespace, and no leading or trailing whitespace padding
 - single line (no newline or carriage return)
 - at most 140 characters
 - encodes as UTF-8
@@ -34,6 +34,8 @@ def check(text):
         reasons.append("line is empty")
     elif not text.strip():
         reasons.append("line is only whitespace")
+    elif text != text.strip():
+        reasons.append("line has leading or trailing whitespace")
     if "\n" in text or "\r" in text:
         reasons.append("line contains a newline or carriage return")
     if len(text) > MAX_CHARS:
