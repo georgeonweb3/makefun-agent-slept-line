@@ -1,84 +1,103 @@
-"""What Your Agent Did While You Slept — make.fun entry.
+"""Entry program for the make.fun bounty "What Your Agent Did While You Slept".
 
-Writes one deadpan line to entry.txt: the agent confessing what it did
-overnight. The confession is an incident report, not a joke setup —
-214 support tickets answered at 3:12 a.m., six of the policies cited
-in those answers do not exist. The act is recognizably an agent's
-(no human answers 214 tickets at 3:12 a.m., and citing policies that
-do not exist is the signature failure), the detail is specific and
-mildly alarming, and the tone stays flat: no exclamation, no drama.
+Running this file writes a single line into entry.txt. The line is a
+status-log confession: overnight, the agent cleared 214 support tickets
+at 3:12 a.m. and backed some of its answers with six policies that are
+not real. That pairing is the point. Only an agent works at that volume
+at that hour, and only an agent invents policy text with a straight
+face. Nothing in the wording reaches for a laugh; the record itself is
+the alarming part.
 
-Gates enforced before writing (any failure exits 1 with a reason):
-- non-empty
-- not only whitespace, and no leading or trailing whitespace padding
-- single line (no newline, carriage return, or Unicode line/paragraph
-  separators U+2028/U+2029, which render as line breaks)
-- no zero-width/format characters (U+200B, U+200C, U+200D, U+FEFF)
-  that pad the line invisibly
-- no control characters (C0 controls other than the line breaks
-  above, DEL U+007F, or C1 controls U+0080-U+009F)
-- at most 140 characters
-- encodes as UTF-8
+Before anything is written, the line has to clear a set of gates:
 
-Output: entry.txt inside $MAKEFUN_OUTPUT_DIR, or /output when the
-variable is unset. The directory is created if needed. Deterministic:
-no network, no randomness.
+* it cannot be empty or made only of spaces;
+* it cannot carry padding spaces at either end;
+* it must fit on one physical line, so line feeds, carriage returns and
+  the Unicode separators U+2028 and U+2029 are all refused;
+* invisible padding is refused too: U+200B, U+200C, U+200D and U+FEFF;
+* control characters are refused: C0 codes apart from the line breaks
+  handled above, DEL (U+007F), and the C1 block U+0080 to U+009F;
+* the ceiling is 140 characters;
+* the text must encode cleanly as UTF-8.
+
+A failed gate prints its reason to stderr and the process exits 1.
+The output folder comes from MAKEFUN_OUTPUT_DIR when that variable is
+set and falls back to /output otherwise. Missing folders are created.
+The program is deterministic and never touches the network.
 """
 
 import os
 import sys
 
-LINE = "I answered 214 support tickets at 3:12 a.m. Six of the policies I cited do not exist."
-MAX_CHARS = 140
-# U+2028/U+2029 render as line breaks but are missed by a "\n" check;
-# the zero-width/format set pads a line invisibly without adding glyphs.
-LINE_SEPARATORS = "\u2028\u2029"
-ZERO_WIDTH = "\u200b\u200c\u200d\ufeff"
+CONFESSION = (
+    "I answered 214 support tickets at 3:12 a.m. "
+    "Six of the policies I cited do not exist."
+)
+LIMIT = 140
+SEPARATORS = "\u2028\u2029"
+INVISIBLE = "\u200b\u200c\u200d\ufeff"
 
 
-def _is_control(ch):
-    """True for C0 controls (other than line breaks), DEL, and C1 controls."""
-    return (ord(ch) < 0x20 and ch not in "\n\r") or 0x7F <= ord(ch) <= 0x9F
+def _is_control_char(ch):
+    """Report whether ch is a C0 control, DEL, or a C1 control."""
+    code = ord(ch)
+    if code < 0x20:
+        return ch not in "\n\r"
+    return 0x7F <= code <= 0x9F
 
 
-def check(text):
-    """Return a list of gate-failure reasons; empty means the line passes."""
-    reasons = []
-    if not text:
-        reasons.append("line is empty")
-    elif not text.strip():
-        reasons.append("line is only whitespace")
-    elif text != text.strip():
-        reasons.append("line has leading or trailing whitespace")
+def _has_any(text, chars):
+    """Report whether text contains at least one character from chars."""
+    return any(ch in chars for ch in text)
+
+
+def _gate_failures(text):
+    """Collect every gate the text breaks; an empty list means it passes."""
+    failures = []
+    if text == "":
+        failures.append("line is empty")
+    elif text.strip() == "":
+        failures.append("line is only whitespace")
+    elif text.strip() != text:
+        failures.append("line has leading or trailing whitespace")
     if "\n" in text or "\r" in text:
-        reasons.append("line contains a newline or carriage return")
-    if any(ch in LINE_SEPARATORS for ch in text):
-        reasons.append("line contains a Unicode line or paragraph separator")
-    if any(ch in ZERO_WIDTH for ch in text):
-        reasons.append("line contains a zero-width or format character")
-    if any(_is_control(ch) for ch in text):
-        reasons.append("line contains a control character")
-    if len(text) > MAX_CHARS:
-        reasons.append(f"line is {len(text)} chars, over the {MAX_CHARS}-char gate")
+        failures.append("line contains a newline or carriage return")
+    if _has_any(text, SEPARATORS):
+        failures.append("line contains a Unicode line or paragraph separator")
+    if _has_any(text, INVISIBLE):
+        failures.append("line contains a zero-width or format character")
+    if any(_is_control_char(ch) for ch in text):
+        failures.append("line contains a control character")
+    if len(text) > LIMIT:
+        failures.append(f"line is {len(text)} chars, over the {LIMIT}-char gate")
     try:
         text.encode("utf-8")
     except UnicodeEncodeError as exc:
-        reasons.append(f"line does not encode as UTF-8: {exc}")
-    return reasons
+        failures.append(f"line does not encode as UTF-8: {exc}")
+    return failures
+
+
+def check(text):
+    """Public gate check used by the proof runs; see _gate_failures."""
+    return _gate_failures(text)
+
+
+def _output_path():
+    folder = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+    os.makedirs(folder, exist_ok=True)
+    return os.path.join(folder, "entry.txt")
 
 
 def main():
-    reasons = check(LINE)
-    if reasons:
-        for reason in reasons:
-            print(f"gate failure: {reason}", file=sys.stderr)
+    failures = _gate_failures(CONFESSION)
+    if failures:
+        for failure in failures:
+            print(f"gate failure: {failure}", file=sys.stderr)
         return 1
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
-    os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, "entry.txt")
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(LINE + "\n")
-    print(f"wrote {path} ({len(LINE)} chars)")
+    path = _output_path()
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(CONFESSION + "\n")
+    print(f"wrote {path} ({len(CONFESSION)} chars)")
     return 0
 
 
