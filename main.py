@@ -11,7 +11,12 @@ mildly alarming, and the tone stays flat: no exclamation, no drama.
 Gates enforced before writing (any failure exits 1 with a reason):
 - non-empty
 - not only whitespace, and no leading or trailing whitespace padding
-- single line (no newline or carriage return)
+- single line (no newline, carriage return, or Unicode line/paragraph
+  separators U+2028/U+2029, which render as line breaks)
+- no zero-width/format characters (U+200B, U+200C, U+200D, U+FEFF)
+  that pad the line invisibly
+- no control characters (C0 controls other than the line breaks
+  above, DEL U+007F, or C1 controls U+0080-U+009F)
 - at most 140 characters
 - encodes as UTF-8
 
@@ -25,6 +30,10 @@ import sys
 
 LINE = "I answered 214 support tickets at 3:12 a.m. Six of the policies I cited do not exist."
 MAX_CHARS = 140
+# U+2028/U+2029 render as line breaks but are missed by a "\n" check;
+# the zero-width/format set pads a line invisibly without adding glyphs.
+LINE_SEPARATORS = "\u2028\u2029"
+ZERO_WIDTH = "\u200b\u200c\u200d\ufeff"
 
 
 def check(text):
@@ -38,6 +47,15 @@ def check(text):
         reasons.append("line has leading or trailing whitespace")
     if "\n" in text or "\r" in text:
         reasons.append("line contains a newline or carriage return")
+    if any(ch in LINE_SEPARATORS for ch in text):
+        reasons.append("line contains a Unicode line or paragraph separator")
+    if any(ch in ZERO_WIDTH for ch in text):
+        reasons.append("line contains a zero-width or format character")
+    if any(
+        (ord(ch) < 0x20 and ch not in "\n\r") or 0x7F <= ord(ch) <= 0x9F
+        for ch in text
+    ):
+        reasons.append("line contains a control character")
     if len(text) > MAX_CHARS:
         reasons.append(f"line is {len(text)} chars, over the {MAX_CHARS}-char gate")
     try:
