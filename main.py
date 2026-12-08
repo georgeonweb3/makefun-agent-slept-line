@@ -36,6 +36,11 @@ LINE_SEPARATORS = "\u2028\u2029"
 ZERO_WIDTH = "\u200b\u200c\u200d\ufeff"
 
 
+def _is_control(ch):
+    """True for C0 controls (other than line breaks), DEL, and C1 controls."""
+    return (ord(ch) < 0x20 and ch not in "\n\r") or 0x7F <= ord(ch) <= 0x9F
+
+
 def check(text):
     """Return a list of gate-failure reasons; empty means the line passes."""
     reasons = []
@@ -51,10 +56,7 @@ def check(text):
         reasons.append("line contains a Unicode line or paragraph separator")
     if any(ch in ZERO_WIDTH for ch in text):
         reasons.append("line contains a zero-width or format character")
-    if any(
-        (ord(ch) < 0x20 and ch not in "\n\r") or 0x7F <= ord(ch) <= 0x9F
-        for ch in text
-    ):
+    if any(_is_control(ch) for ch in text):
         reasons.append("line contains a control character")
     if len(text) > MAX_CHARS:
         reasons.append(f"line is {len(text)} chars, over the {MAX_CHARS}-char gate")
